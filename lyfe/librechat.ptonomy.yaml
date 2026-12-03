@@ -1,0 +1,138 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# The LYFE fork's LibreChat config: Ptonomy only. First run on a laptop 2026-12-03.
+#
+# This is the tracked copy. LibreChat reads it through CONFIG_PATH=lyfe/librechat.ptonomy.yaml in .env
+# (librechat.yaml at the root is git-ignored upstream). The canon is docs/engine/26 in TriModus-Lyfe.
+#
+# What it does (docs/engine/26 §14, steps 0.4 and 0.5; rulings L3, L5, L12):
+#   - One endpoint, "Ptonomy" (full name Ptonomy Beru Meruem), pointing at the harness's
+#     OpenAI-compatible route, through the signing proxy (see AUTH below).
+#   - Every other endpoint, the model picker, parameters, presets, agents and memory are switched off.
+#     Providers sit behind LiteLLM inside the harness (L12), never in the fork.
+#   - LibreChat's memory is OFF: the harness is the one record of turns and memory (L5).
+#   - Titles are OFF: a title request would be a second harness turn and a second run row (L5).
+#
+# CHECKED 2026-12-03 against the fork at v0.8.9 (librechat.example.yaml, and the schemas in
+# packages/data-provider/src/config.ts and file-config.ts). What the check changed:
+#   1. `version` is 1.3.19 there, not 1.3.0;
+#   2. both header placeholders exist under those names (example lines 1194 and 1398);
+#   3. fileConfig's per-endpoint `disabled` exists;
+#   4. every interface key exists, but `remoteAgents` is an object, not a boolean (fixed below);
+#   5. a custom endpoint has no `summarize` key (removed);
+#   6. interface.mcpServers has `use`, set false until step 0.8.
+#
+# AUTH, RULED 2026-12-03: A SIGNING PROXY. LibreChat sends `Authorization: Bearer <apiKey>`; the
+# harness's lock takes a device signature, not a key. So this endpoint points at the signing proxy
+# (services/ai-harness/src/ai_harness/fork_proxy.py), not at the harness. The proxy checks the
+# bearer, signs with a device key the owner has named, and serves only /v1/models and
+# /v1/chat/completions. To set it up, once:
+#   1. make a secret of 32 characters or more; it is FORK_PROXY_SECRET for the proxy and
+#      PTONOMY_HARNESS_KEY for the fork, and it goes in no file that is committed;
+#   2. start the proxy (`python -m ai_harness.fork_proxy`); it prints its PUBLIC device key;
+#   3. add that key to the harness's HARNESS_OWNER_DEVICES and restart the harness. Do this before
+#      the proxy's first request: an unclaimed harness would take the proxy as its owner.
+#
+# PORT. On this laptop the harness's default port, 8000, is the one the Unreal MCP server uses
+# (see C:\Users\sisim\LibreChat\librechat.yaml). Start the harness with PORT set to another and
+# give that address to the proxy as FORK_PROXY_HARNESS_URL. The proxy listens on 127.0.0.1:8323.
+# ─────────────────────────────────────────────────────────────────────────────
+
+version: 1.3.19
+cache: true
+
+interface:
+  customWelcome: 'Ptonomy is here.'
+  # one Familiar, no choosing of models or settings (L12)
+  modelSelect: false
+  parameters: false
+  presets: false
+  # LibreChat's own memory and agents stay off (L5); work becomes workbenches, not agents (L9)
+  memories: false
+  agents: false
+  remoteAgents:
+    use: false
+    create: false
+    share: false
+    public: false
+  skills: false
+  # tools that would act or fetch outside the harness (L5); added 2026-12-03, unruled
+  runCode: false
+  webSearch: false
+  fileSearch: false
+  prompts: false
+  multiConvo: false
+  # kept: these are only views of the one transcript (L3)
+  bookmarks: true
+  temporaryChat: false
+  sharedLinks: false # nothing leaves the fork until sign-in through LYFE identity exists (L7)
+  mcpServers:
+    use: false # switched on at step 0.8 (lyfe-mas)
+    create: false
+
+# LibreChat's memory: off (L5)
+memory:
+  disabled: true
+
+endpoints:
+  agents:
+    disableBuilder: true
+  custom:
+    - name: 'Ptonomy'
+      # the signing proxy in front of the harness (see the top): http://host.docker.internal:8323/v1
+      # on this laptop, or the proxy's address on the VPS mesh
+      baseURL: '${PTONOMY_HARNESS_URL}'
+      # the secret the proxy checks (its FORK_PROXY_SECRET); the harness never sees it
+      apiKey: '${PTONOMY_HARNESS_KEY}'
+      models:
+        default: ['ptonomy']
+        fetch: false
+      modelDisplayLabel: 'Ptonomy'
+      # titles would be a second turn in the harness (L5)
+      titleConvo: false
+      # the harness decides temperature and length (the governor), not the person
+      dropParams: ['temperature', 'top_p', 'frequency_penalty', 'presence_penalty', 'stop', 'user']
+      # one transcript (L3, step 0.6): tell the harness which thread and message this turn belongs to
+      headers:
+        X-Lyfe-Thread: '{{LIBRECHAT_BODY_CONVERSATIONID}}'
+        X-Lyfe-Parent: '{{LIBRECHAT_BODY_PARENTMESSAGEID}}' # sent; the harness does not read it yet
+        X-Lyfe-Client: 'librechat-fork'
+      # iconURL: '/assets/ptonomy.png'   # once the Familiar's face exists as an image
+
+# One choice, always Ptonomy
+modelSpecs:
+  enforce: true
+  prioritize: true
+  list:
+    - name: 'ptonomy'
+      label: 'Ptonomy'
+      description: 'Ptonomy Beru Meruem, your Familiar'
+      default: true
+      preset:
+        endpoint: 'Ptonomy'
+        model: 'ptonomy'
+        modelLabel: 'Ptonomy'
+
+# No uploads until the harness takes files through the membrane
+fileConfig:
+  endpoints:
+    Ptonomy:
+      disabled: true
+
+# Step 0.8, later: the MAS records as an MCP server. Left commented until it exists.
+# C:\Users\sisim\lyfe-depot-mcp is NOT this (checked 2026-12-03): it passes any arguments to
+# scripts/depot.mjs with no membrane, for the founder's own chat tool. lyfe-mas is still to be built.
+# mcpServers:
+#   lyfe-mas:
+#     command: node
+#     args: ['<path to the lyfe-mas server, once built>']
+
+# ─────────────────────────────────────────────────────────────────────────────
+# .env lines to go with it (in the fork's .env, never committed):
+#
+#   ENDPOINTS=custom                 # hide OpenAI, Anthropic, Google, Assistants, Agents and the rest
+#   PTONOMY_HARNESS_URL=http://host.docker.internal:8323/v1   # the signing proxy, not the harness
+#   PTONOMY_HARNESS_KEY=<the same secret as the proxy's FORK_PROXY_SECRET>
+#   ALLOW_REGISTRATION=false         # set after the founder's own account exists; no citizen accounts (L7)
+#   ALLOW_SOCIAL_LOGIN=false
+#   # no provider keys (OPENAI_API_KEY, ANTHROPIC_API_KEY, ...) in this file: providers live behind LiteLLM (L12)
+# ─────────────────────────────────────────────────────────────────────────────
